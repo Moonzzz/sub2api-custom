@@ -243,7 +243,7 @@ cd backend && go build -tags embed -o sub2api ./cmd/server
 
 ```bash
 # 服务器上只需要这个目录（4 个文件）和 .env
-#   .env：SUB2API_VERSION=0.2.17、DATABASE_HOST、DATABASE_PASSWORD、REDIS_HOST ...
+#   .env：SUB2API_VERSION=0.2.26、DATABASE_HOST、DATABASE_PASSWORD、REDIS_HOST ...
 docker compose up -d
 docker compose logs -f sub2api      # 首次启动会看到 [audit] / 编译日志
 ```

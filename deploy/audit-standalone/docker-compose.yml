@@ -19,7 +19,7 @@
 
 services:
   sub2api:
-    image: weishaw/sub2api:${SUB2API_VERSION:-0.2.17}
+    image: weishaw/sub2api:${SUB2API_VERSION:-0.2.26}
     container_name: sub2api
     restart: unless-stopped
     security_opt:

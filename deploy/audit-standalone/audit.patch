@@ -33,19 +33,19 @@ index 8494713ba..2f604adeb 100644
  	log.Println("Server exited")
  }
 diff --git a/backend/go.mod b/backend/go.mod
-index 2e68ebc9a..63b7707d7 100644
+index a2c9dc0a5..c42abae77 100644
 --- a/backend/go.mod
 +++ b/backend/go.mod
-@@ -50,6 +50,8 @@ require (
+@@ -53,6 +53,8 @@ require (
  	github.com/tiktoken-go/tokenizer v0.8.0
  	github.com/wechatpay-apiv3/wechatpay-go v0.2.21
  	github.com/zeromicro/go-zero v1.9.4
 +	go.opentelemetry.io/otel v1.44.0
 +	go.opentelemetry.io/otel/trace v1.44.0
  	go.uber.org/zap v1.24.0
- 	golang.org/x/crypto v0.57.0
+ 	golang.org/x/crypto v0.58.0
  	golang.org/x/image v0.41.0
-@@ -193,9 +195,7 @@ require (
+@@ -199,9 +201,7 @@ require (
  	github.com/zclconf/go-cty-yaml v1.1.0 // indirect
  	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
  	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.61.0 // indirect
@@ -4870,7 +4870,7 @@ index 000000000..ce23276f7
 +	}
 +}
 diff --git a/backend/internal/repository/http_upstream.go b/backend/internal/repository/http_upstream.go
-index ff19b03d8..15ee572f1 100644
+index af965e15a..9a1f1b63f 100644
 --- a/backend/internal/repository/http_upstream.go
 +++ b/backend/internal/repository/http_upstream.go
 @@ -26,6 +26,7 @@ import (
@@ -4879,23 +4879,23 @@ index ff19b03d8..15ee572f1 100644
  
 +	"github.com/Wei-Shaw/sub2api/internal/audit"
  	"github.com/Wei-Shaw/sub2api/internal/config"
+ 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
  	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
- 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyutil"
-@@ -218,6 +219,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
+@@ -217,6 +218,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
  
  	// 执行请求
  	client := s.httpClientForUpstreamRequest(entry.client, req)
 +	client = audit.WrapClient(client, audit.AttemptInfo{AccountID: accountID, Proxy: proxyURL, Via: "http_upstream"})
  	client = httpClientWithGrokAccessDeniedFallback(client)
- 	resp, err := doUpstreamRequest(client, req)
+ 	resp, err := doUpstreamRequest(client, req, s.upstreamDrainTimeout())
  	if err != nil {
-@@ -279,6 +281,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
+@@ -278,6 +280,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
  	}
  
  	client := s.httpClientForUpstreamRequest(entry.client, req)
 +	client = audit.WrapClient(client, audit.AttemptInfo{AccountID: accountID, Proxy: proxyURL, Via: "http_upstream_tls"})
  	client = httpClientWithGrokAccessDeniedFallback(client)
- 	resp, err := doUpstreamRequest(client, req)
+ 	resp, err := doUpstreamRequest(client, req, s.upstreamDrainTimeout())
  	if err != nil {
 diff --git a/backend/internal/repository/usage_log_audit_hook.go b/backend/internal/repository/usage_log_audit_hook.go
 new file mode 100644
@@ -4930,10 +4930,10 @@ index 000000000..d6d6723b7
 +	})
 +}
 diff --git a/backend/internal/repository/usage_log_repo_insert.go b/backend/internal/repository/usage_log_repo_insert.go
-index e004433f3..fe9914ee8 100644
+index eff958cc8..14ffcf3e9 100644
 --- a/backend/internal/repository/usage_log_repo_insert.go
 +++ b/backend/internal/repository/usage_log_repo_insert.go
-@@ -150,10 +150,11 @@ const (
+@@ -152,10 +152,11 @@ const (
  	usageLogCreateStateCanceled
  )
  
@@ -4946,7 +4946,7 @@ index e004433f3..fe9914ee8 100644
  
  	if tx := dbent.TxFromContext(ctx); tx != nil {
  		return r.createSingle(ctx, tx.Client(), log)
-@@ -166,10 +167,12 @@ func (r *usageLogRepository) Create(ctx context.Context, log *service.UsageLog)
+@@ -168,10 +169,12 @@ func (r *usageLogRepository) Create(ctx context.Context, log *service.UsageLog)
  	return r.createBatched(ctx, log)
  }
  
@@ -4961,10 +4961,10 @@ index e004433f3..fe9914ee8 100644
  	if tx := dbent.TxFromContext(ctx); tx != nil {
  		_, err := r.createSingle(ctx, tx.Client(), log)
 diff --git a/backend/internal/server/routes/admin.go b/backend/internal/server/routes/admin.go
-index 315fc20e4..9ad827b08 100644
+index 3e9d229bd..0070b5401 100644
 --- a/backend/internal/server/routes/admin.go
 +++ b/backend/internal/server/routes/admin.go
-@@ -94,6 +94,9 @@ func RegisterAdminRoutes(
+@@ -96,6 +96,9 @@ func RegisterAdminRoutes(
  		// 使用记录管理
  		registerUsageRoutes(admin, h)
  
@@ -5027,13 +5027,13 @@ index 000000000..278e7a5b8
 +	audit.RegisterRoutes(admin, lookup)
 +}
 diff --git a/backend/internal/server/routes/gateway.go b/backend/internal/server/routes/gateway.go
-index 3f09ebf40..3c96ecf80 100644
+index 375d36320..4d7191f2f 100644
 --- a/backend/internal/server/routes/gateway.go
 +++ b/backend/internal/server/routes/gateway.go
-@@ -32,7 +32,7 @@ func RegisterGatewayRoutes(
- ) {
- 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize)
- 	textBodyLimit := middleware.RequestBodyLimit(cfg.Gateway.TextMaxBodySize)
+@@ -46,7 +46,7 @@ func RegisterGatewayRoutes(
+ 		}
+ 		bodyLimit(c)
+ 	}
 -	clientRequestID := middleware.ClientRequestID()
 +	clientRequestID := withAuditArchive(middleware.ClientRequestID())
  	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
